@@ -59,6 +59,12 @@ As a customer, I want to manage selected products.
 - Calculate prices on the server.
 - Revalidate prices during checkout.
 - Cart additions do not reserve inventory.
+- Merge guest and authenticated carts after login.
+- Combine quantities for identical SKUs.
+- Revalidate merged quantities against available inventory.
+- Notify customers about unavailable quantities.
+- Prevent repeated login requests from merging the same
+  guest cart multiple times.
 
 ## US-005: Inventory Reservation
 
@@ -99,6 +105,11 @@ As a customer, I want to complete a sandbox payment.
 - Deduplicate webhook events.
 - Reconcile uncertain payment outcomes.
 - Prevent duplicate fulfilment.
+- Verify reservation validity before confirming an order.
+- Prevent fulfilment against expired reservations.
+- Initiate a refund for captured payments against expired
+  reservations and track the refund until resolved.
+- Record payment reconciliation failures for investigation.
 
 ## US-008: Administration
 
@@ -125,7 +136,15 @@ As a customer, I want to cancel eligible orders.
 
 ## Non-Functional Requirements
 
-- Target 1,000 concurrent virtual users.
+- - Target 1,000 concurrent virtual users.
+- Sustain the target workload for 15 minutes.
+- Simulate realistic browsing, searching, cart and checkout
+  operations with randomized user think times.
+- Record throughput, p50, p95 and p99 response latency.
+- Monitor CPU, memory and database connection utilization.
+- Verify inventory and payment consistency after load tests.
+- Use mocked external payment services during load testing.
+- Document test hardware and infrastructure configuration.
 - Product API p95 latency below 300 ms.
 - Cart API p95 latency below 500 ms.
 - Unexpected HTTP error rate below 1%.
