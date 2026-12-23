@@ -1,0 +1,620 @@
+openapi: 3.0.3
+
+info:
+  title: Shope API
+  description: Electronics e-commerce platform API
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:4000
+    description: Local backend
+
+  - url: http://localhost:4010
+    description: Local mock server
+
+tags:
+  - name: Categories
+    description: Product category operations
+
+  - name: Products
+    description: Product catalog operations
+
+paths:
+  /api/v1/categories:
+    get:
+      tags:
+        - Categories
+
+      summary: Retrieve all active categories
+
+      description: |
+        Returns active product categories.
+        Authentication is not required.
+        Returns an empty array when no categories exist.
+
+      operationId: getCategories
+
+      security: []
+
+      responses:
+        '200':
+          description: Categories retrieved successfully
+
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Category'
+
+              example:
+                data:
+                  - id: 1
+                    name: Smartphones
+                    slug: smartphones
+
+                  - id: 2
+                    name: Laptops
+                    slug: laptops
+
+                  - id: 3
+                    name: Headphones
+                    slug: headphones
+
+                  - id: 4
+                    name: Smartwatches
+                    slug: smartwatches
+
+                  - id: 5
+                    name: Accessories
+                    slug: accessories
+
+        '500':
+          description: Internal server error
+
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+              example:
+                error:
+                  code: INTERNAL_SERVER_ERROR
+                  message: Unable to fetch categories
+                  requestId: req_123456
+  /api/v1/products:
+    get:
+      tags:
+        - Products
+      summary: List products
+      operationId: listProducts
+      description: |
+        Returns a paginated list of products.
+
+        Search is case-insensitive.
+        All variant filters must match the same variant.
+        Each product appears only once.
+
+        Starting price is the lowest available matching
+        variant price, falling back to the lowest matching
+        price when all matching variants are unavailable.
+
+        Prices are represented in paise.
+        Minimum price must not exceed maximum price.
+
+        Sorting uses product ID ascending as a tie-breaker.
+        A valid page beyond the available results
+        returns an empty data array.
+
+      parameters:
+        - name: q
+          in: query
+          description: Search by product name
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+          example: phone
+
+        - name: category
+          in: query
+          description: Category slug
+          schema:
+            type: string
+            pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          example: smartphones
+
+        - name: brand
+          in: query
+          description: Brand slug
+          schema:
+            type: string
+            pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          example: samsung
+
+        - name: minPrice
+          in: query
+          description: Minimum price in paise
+          schema:
+            type: integer
+            minimum: 0
+          example: 1000000
+
+        - name: maxPrice
+          in: query
+          description: Maximum price in paise
+          schema:
+            type: integer
+            minimum: 0
+          example: 3000000
+
+        - name: ram
+          in: query
+          description: RAM capacity in GB
+          schema:
+            type: integer
+            minimum: 1
+          example: 8
+
+        - name: inStock
+          in: query
+          description: Filter variants by stock availability
+          schema:
+            type: boolean
+          example: true
+
+        - name: sort
+          in: query
+          description: Product sorting order
+          schema:
+            type: string
+            enum:
+              - newest
+              - price_asc
+              - price_desc
+            default: newest
+
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+
+      responses:
+        '200':
+          description: Products retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductListResponse'
+
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/products/{slug}:
+    get:
+      tags:
+        - Products
+      summary: Get product details
+      operationId: getProductBySlug
+      description: |
+        Retrieves a product by its unique slug.
+
+        Returns product information, specifications,
+        images and all active variants.
+
+        Out-of-stock variants remain visible.
+
+        Exact inventory quantities are not exposed.
+
+        Prices are represented in paise.
+
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: Unique URL-friendly product identifier
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          example: samsung-galaxy-s24
+
+      responses:
+        '200':
+          description: Product retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductDetailsResponse'
+
+        '400':
+          description: Invalid product slug
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Product not found or unavailable for display
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRODUCT_NOT_FOUND
+                  message: Product not found
+                  requestId: req_abc123
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'              
+
+components:
+  schemas:
+
+    Category:
+      type: object
+
+      required:
+        - id
+        - name
+        - slug
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 1
+
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Smartphones
+
+        slug:
+          type: string
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          example: smartphones
+
+    ErrorResponse:
+      type: object
+
+      required:
+        - error
+
+      properties:
+        error:
+          type: object
+
+          required:
+            - code
+            - message
+            - requestId
+
+          properties:
+            code:
+              type: string
+
+            message:
+              type: string
+
+            requestId:
+              type: string
+
+    ProductSummary:
+      type: object
+      required:
+        - id
+        - name
+        - slug
+        - brand
+        - category
+        - thumbnail
+        - startingPrice
+        - currency
+        - inStock
+        - variantCount
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 103
+
+        name:
+          type: string
+          example: Phone C
+
+        slug:
+          type: string
+          example: phone-c
+
+        brand:
+          type: string
+          example: Brand C
+
+        category:
+          type: string
+          example: smartphones
+
+        thumbnail:
+          type: string
+          example: /images/phone-c.webp
+
+        startingPrice:
+          type: integer
+          minimum: 0
+          description: Starting price in paise
+          example: 2700000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        inStock:
+          type: boolean
+          description: Whether a matching variant is available
+          example: true
+
+        variantCount:
+          type: integer
+          minimum: 1
+          description: Total variants of this product
+          example: 2
+
+    Pagination:
+      type: object
+      required:
+        - page
+        - limit
+        - total
+        - totalPages
+        - hasNextPage
+        - hasPreviousPage
+
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+
+        total:
+          type: integer
+          minimum: 0
+          description: Total distinct matching products
+          example: 1
+
+        totalPages:
+          type: integer
+          minimum: 0
+          example: 1
+
+        hasNextPage:
+          type: boolean
+          example: false
+
+        hasPreviousPage:
+          type: boolean
+          example: false
+
+    ProductListResponse:
+      type: object
+      required:
+        - data
+        - pagination
+
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductSummary'
+
+        pagination:
+          $ref: '#/components/schemas/Pagination'          
+
+
+    ProductVariant:
+      type: object
+      additionalProperties: false
+
+      required:
+        - id
+        - sku
+        - price
+        - stockStatus
+        - attributes
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 1001
+
+        sku:
+          type: string
+          minLength: 1
+          example: S24-01
+
+        price:
+          type: integer
+          minimum: 0
+          description: Selling price in paise
+          example: 5000000
+
+        stockStatus:
+          type: string
+          description: Public inventory availability
+          enum:
+            - IN_STOCK
+            - LOW_STOCK
+            - OUT_OF_STOCK
+          example: IN_STOCK
+
+        attributes:
+          type: object
+          description: Variant-specific product attributes
+          additionalProperties:
+            type: string
+          example:
+            ram: 8 GB
+            storage: 128 GB
+            color: Black     
+
+    ProductDetails:
+      type: object
+
+      required:
+        - id
+        - name
+        - slug
+        - brand
+        - category
+        - description
+        - currency
+        - images
+        - specifications
+        - variants
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 101
+
+        name:
+          type: string
+          example: Samsung Galaxy S24
+
+        slug:
+          type: string
+          example: samsung-galaxy-s24
+
+        brand:
+          type: string
+          example: Samsung
+
+        category:
+          type: string
+          example: smartphones
+
+        description:
+          type: string
+          example: Samsung flagship smartphone
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        images:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          example:
+            - /images/s24-front.webp
+            - /images/s24-back.webp
+            - /images/s24-side.webp
+
+        specifications:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            display: 6.2 inch AMOLED
+            battery: 4000 mAh
+            camera: 50 MP
+
+        variants:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ProductVariant'
+          example:
+            - id: 1001
+              sku: S24-01
+              price: 5000000
+              stockStatus: IN_STOCK
+              attributes:
+                ram: 8 GB
+                storage: 128 GB
+                color: Black
+
+            - id: 1002
+              sku: S24-02
+              price: 5500000
+              stockStatus: LOW_STOCK
+              attributes:
+                ram: 8 GB
+                storage: 256 GB
+                color: Black
+
+            - id: 1003
+              sku: S24-03
+              price: 5100000
+              stockStatus: OUT_OF_STOCK
+              attributes:
+                ram: 8 GB
+                storage: 128 GB
+                color: Blue
+
+            - id: 1004
+              sku: S24-04
+              price: 6000000
+              stockStatus: IN_STOCK
+              attributes:
+                ram: 12 GB
+                storage: 256 GB
+                color: Blue 
+
+    ProductDetailsResponse:
+      type: object
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/ProductDetails'            
