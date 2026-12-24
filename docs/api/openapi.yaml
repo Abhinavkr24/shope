@@ -20,8 +20,16 @@ tags:
     description: Product catalog operations
 
   - name: Cart
-    description: Shopping cart management  
+    description: Shopping cart management
 
+  - name: Checkout
+    description: Checkout and inventory reservation operations
+
+  - name: Orders
+    description: Customer order management
+
+  - name: Payments
+    description: Payment processing and verification
 paths:
   /api/v1/categories:
     get:
@@ -284,7 +292,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'   
-
   /api/v1/cart:
     get:
       tags:
@@ -315,12 +322,10 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse' 
-                
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       tags:
         - Cart
-
       summary: Clear the shopping cart
       operationId: clearCart
 
@@ -410,14 +415,7 @@ paths:
         results in a conflict.
 
       parameters:
-        - name: Idempotency-Key
-          in: header
-          required: true
-          description: Unique identifier for one intended operation
-          schema:
-            type: string
-            format: uuid
-          example: 550e8400-e29b-41d4-a716-446655440000
+        - $ref: '#/components/parameters/IdempotencyKey'
 
       requestBody:
         required: true
@@ -650,10 +648,170 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'            
+                $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/checkout:
+    post:
+      tags:
+        - Checkout
+
+      summary: Initiate checkout and reserve inventory
+      operationId: initiateCheckout
+
+      description: |
+        Creates a pending order from the authenticated
+        customer's current cart.
+
+        Validates cart version, address ownership,
+        product availability and current prices.
+
+        Calculates all monetary values on the server.
+
+        Reserves inventory for 10 minutes.
+
+        Inventory reservation and order creation
+        are performed atomically.
+
+        If any product cannot be reserved,
+        the entire operation is rolled back.
+
+        Payment processing occurs separately.
+
+        Returns the original result when a successful
+        operation is retried with the same idempotency key
+        and identical request data.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutRequest'
+
+      responses:
+        '201':
+          description: Pending order created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+
+        '400':
+          description: Invalid checkout request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_CHECKOUT_REQUEST
+                  message: Invalid checkout request
+                  requestId: req_601
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: UNAUTHORIZED
+                  message: Please log in to continue
+                  requestId: req_602
+
+        '404':
+          description: Shipping address not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADDRESS_NOT_FOUND
+                  message: Shipping address not found
+                  requestId: req_603
+
+        '409':
+          description: Checkout conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+
+                emptyCart:
+                  value:
+                    error:
+                      code: EMPTY_CART
+                      message: Cart is empty
+                      requestId: req_604
+
+                insufficientStock:
+                  value:
+                    error:
+                      code: INSUFFICIENT_STOCK
+                      message: Insufficient product inventory
+                      requestId: req_605
+
+                versionConflict:
+                  value:
+                    error:
+                      code: CART_VERSION_CONFLICT
+                      message: Cart has changed. Please refresh.
+                      requestId: req_606
+
+                idempotencyConflict:
+                  value:
+                    error:
+                      code: IDEMPOTENCY_KEY_REUSED
+                      message: Key already used with different data
+                      requestId: req_607
+
+                checkoutInProgress:
+                  value:
+                    error:
+                      code: CHECKOUT_ALREADY_EXISTS
+                      message: An active checkout already exists
+                      requestId: req_608
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INTERNAL_SERVER_ERROR
+                  message: An unexpected error occurred
+                  requestId: req_609
+
+        '503':
+          description: Service temporarily unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: SERVICE_UNAVAILABLE
+                  message: Please try again later
+                  requestId: req_610
 
 components:
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
 
   parameters:
     CartVersion:
@@ -665,6 +823,19 @@ components:
         type: integer
         minimum: 0
       example: 1
+
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Unique identifier for a logical operation.
+        The same key must be reused during retries.
+        Different operations must use different keys.
+      schema:
+        type: string
+        format: uuid
+      example: 550e8400-e29b-41d4-a716-446655440000
 
   schemas:
 
@@ -1225,4 +1396,119 @@ components:
           type: integer
           minimum: 0
           description: Cart version last observed by the client
-          example: 1      
+          example: 1
+
+    CheckoutRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - addressId
+        - expectedCartVersion
+
+      properties:
+        addressId:
+          type: integer
+          minimum: 1
+          description: Saved shipping address owned by the customer
+          example: 901
+
+        expectedCartVersion:
+          type: integer
+          minimum: 0
+          description: Last observed cart version
+          example: 7
+
+    CheckoutResult:
+      type: object
+      additionalProperties: false
+
+      required:
+        - orderId
+        - orderNumber
+        - orderStatus
+        - paymentStatus
+        - subtotal
+        - shippingFee
+        - discount
+        - tax
+        - totalAmount
+        - currency
+        - reservationExpiresAt
+        - createdAt
+
+      properties:
+        orderId:
+          type: integer
+          minimum: 1
+          example: 501
+
+        orderNumber:
+          type: string
+          example: SHP-2026-000501
+
+        orderStatus:
+          type: string
+          enum:
+            - PENDING_PAYMENT
+          example: PENDING_PAYMENT
+
+        paymentStatus:
+          type: string
+          enum:
+            - PENDING
+          example: PENDING
+
+        subtotal:
+          type: integer
+          minimum: 0
+          example: 7500000
+
+        shippingFee:
+          type: integer
+          minimum: 0
+          example: 5000
+
+        discount:
+          type: integer
+          minimum: 0
+          example: 10000
+
+        tax:
+          type: integer
+          minimum: 0
+          description: Additional tax not included in subtotal
+          example: 0
+
+        totalAmount:
+          type: integer
+          minimum: 0
+          description: Final payable amount in paise
+          example: 7495000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        reservationExpiresAt:
+          type: string
+          format: date-time
+          example: '2026-12-24T10:10:00Z'
+
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-24T10:00:00Z'
+
+    CheckoutResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/CheckoutResult'
