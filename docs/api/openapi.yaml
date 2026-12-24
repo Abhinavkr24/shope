@@ -19,6 +19,9 @@ tags:
   - name: Products
     description: Product catalog operations
 
+  - name: Cart
+    description: Shopping cart management  
+
 paths:
   /api/v1/categories:
     get:
@@ -280,9 +283,389 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'              
+                $ref: '#/components/schemas/ErrorResponse'   
+
+  /api/v1/cart:
+    get:
+      tags:
+        - Cart
+      summary: Retrieve current shopping cart
+      operationId: getCart
+
+      description: |
+        Retrieves the active shopping cart for a guest
+        or authenticated customer.
+
+        Returns an empty cart when no cart exists.
+
+        Prices are calculated using current product prices.
+        Inventory is not reserved by adding items to cart.
+        All monetary values are represented in paise.
+
+      responses:
+        '200':
+          description: Cart retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse' 
+                
+    delete:
+      tags:
+        - Cart
+
+      summary: Clear the shopping cart
+      operationId: clearCart
+
+      description: |
+        Removes all items from the current cart.
+
+        The supplied cart version must match
+        the current cart version.
+
+        Clearing an already empty cart succeeds
+        when the version matches.
+
+        Returns an empty cart.
+
+      parameters:
+        - $ref: '#/components/parameters/CartVersion'
+
+      responses:
+        '200':
+          description: Cart cleared successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+              example:
+                data:
+                  version: 2
+                  items: []
+                  totalQuantity: 0
+                  subtotal: 0
+                  currency: INR
+                  hasStockIssues: false
+                  hasPriceChanges: false
+                  canCheckout: false
+
+        '400':
+          description: Invalid cart version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '409':
+          description: Cart version conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: CART_VERSION_CONFLICT
+                  message: Your cart has changed. Please refresh.
+                  requestId: req_501
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'                
+
+  /api/v1/cart/items:
+    post:
+      tags:
+        - Cart
+
+      summary: Add a product variant to the cart
+      operationId: addCartItem
+
+      description: |
+        Adds a product variant to the current cart.
+
+        If the variant already exists, its quantity
+        is increased by the requested amount.
+
+        The resulting quantity cannot exceed 5 units
+        per variant or the available inventory.
+
+        Prices are retrieved from the server.
+
+        Inventory is not reserved during this operation.
+
+        An idempotency key is required.
+        Retries of the same operation must reuse the same key.
+
+        Reusing a key with a different request payload
+        results in a conflict.
+
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Unique identifier for one intended operation
+          schema:
+            type: string
+            format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddCartItemRequest'
+
+      responses:
+        '200':
+          description: Item added and updated cart returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+
+        '400':
+          description: Invalid request body or idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_REQUEST
+                  message: Quantity must be between 1 and 5
+                  requestId: req_12345
+
+        '404':
+          description: Product variant not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VARIANT_NOT_FOUND
+                  message: Requested product variant does not exist
+                  requestId: req_12346
+
+        '409':
+          description: Cart operation conflicts with current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                insufficientStock:
+                  value:
+                    error:
+                      code: INSUFFICIENT_STOCK
+                      message: Insufficient inventory
+                      requestId: req_12347
+
+                quantityLimit:
+                  value:
+                    error:
+                      code: QUANTITY_LIMIT_EXCEEDED
+                      message: Maximum quantity per variant is 5
+                      requestId: req_12348
+
+                idempotencyConflict:
+                  value:
+                    error:
+                      code: IDEMPOTENCY_KEY_REUSED
+                      message: Key already used with different request data
+                      requestId: req_12349
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INTERNAL_SERVER_ERROR
+                  message: An unexpected error occurred
+                  requestId: req_12350   
+
+  /api/v1/cart/items/{variantId}:
+    parameters:
+      - name: variantId
+        in: path
+        required: true
+        description: Product variant identifier
+        schema:
+          type: integer
+          minimum: 1
+        example: 1001
+
+    patch:
+      tags:
+        - Cart
+
+      summary: Update cart item quantity
+      operationId: updateCartItemQuantity
+
+      description: |
+        Sets the absolute quantity of an existing cart item.
+
+        The expected cart version must match the current
+        cart version to prevent lost updates.
+
+        Quantity must be between 1 and 5.
+
+        Use DELETE to remove the item completely.
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCartItemRequest'
+
+      responses:
+        '200':
+          description: Cart item updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+
+        '400':
+          description: Invalid quantity or version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Cart item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: CART_ITEM_NOT_FOUND
+                  message: Product does not exist in your cart
+                  requestId: req_301
+
+        '409':
+          description: Cart version or inventory conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                versionConflict:
+                  value:
+                    error:
+                      code: CART_VERSION_CONFLICT
+                      message: Your cart has changed. Please refresh.
+                      requestId: req_302
+
+                insufficientStock:
+                  value:
+                    error:
+                      code: INSUFFICIENT_STOCK
+                      message: Insufficient inventory
+                      requestId: req_303
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse' 
+    
+    delete:
+      tags:
+        - Cart
+
+      summary: Remove an item from the cart
+      operationId: removeCartItem
+
+      description: |
+        Removes the specified variant from the cart.
+
+        The supplied cart version must match
+        the current cart version.
+
+        Returns the updated cart.
+
+      parameters:
+        - $ref: '#/components/parameters/CartVersion'
+
+      responses:
+        '200':
+          description: Cart item removed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+
+        '400':
+          description: Invalid variant ID or cart version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Cart item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: CART_ITEM_NOT_FOUND
+                  message: Item does not exist in your cart
+                  requestId: req_401
+
+        '409':
+          description: Cart version conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: CART_VERSION_CONFLICT
+                  message: Your cart has changed. Please refresh.
+                  requestId: req_402
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'            
+
 
 components:
+
+  parameters:
+    CartVersion:
+      name: X-Cart-Version
+      in: header
+      required: true
+      description: Last known cart version
+      schema:
+        type: integer
+        minimum: 0
+      example: 1
+
   schemas:
 
     Category:
@@ -617,4 +1000,229 @@ components:
 
       properties:
         data:
-          $ref: '#/components/schemas/ProductDetails'            
+          $ref: '#/components/schemas/ProductDetails'       
+          
+    CartItem:
+      type: object
+      additionalProperties: false
+
+      required:
+        - variantId
+        - productId
+        - productName
+        - slug
+        - thumbnail
+        - sku
+        - attributes
+        - quantity
+        - unitPrice
+        - priceAtAddition
+        - priceChanged
+        - lineTotal
+        - stockStatus
+        - hasStockIssue
+
+      properties:
+        variantId:
+          type: integer
+          minimum: 1
+          example: 1001
+
+        productId:
+          type: integer
+          minimum: 1
+          example: 101
+
+        productName:
+          type: string
+          example: Samsung Galaxy S24
+
+        slug:
+          type: string
+          example: samsung-galaxy-s24
+
+        thumbnail:
+          type: string
+          example: /images/s24-front.webp
+
+        sku:
+          type: string
+          example: S24-01
+
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            ram: 8 GB
+            storage: 128 GB
+            color: Black
+
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 5
+          example: 2
+
+        unitPrice:
+          type: integer
+          minimum: 0
+          description: Current selling price in paise
+          example: 5000000
+
+        priceAtAddition:
+          type: integer
+          minimum: 0
+          description: Unit price when first added to cart
+          example: 4800000
+
+        priceChanged:
+          type: boolean
+          description: Whether the current price differs from the original price
+          example: true
+
+        lineTotal:
+          type: integer
+          minimum: 0
+          description: Current unit price multiplied by quantity
+          example: 10000000
+
+        stockStatus:
+          type: string
+          enum:
+            - IN_STOCK
+            - LOW_STOCK
+            - OUT_OF_STOCK
+          example: IN_STOCK
+
+        hasStockIssue:
+          type: boolean
+          description: Whether the requested quantity exceeds available inventory
+          example: false
+
+        availableQuantity:
+          type: integer
+          minimum: 0
+          description: |
+            Returned only when inventory is insufficient
+            to fulfil the requested quantity.   
+
+    Cart:
+      type: object
+      additionalProperties: false
+
+      required:
+        - items
+        - version
+        - totalQuantity
+        - subtotal
+        - currency
+        - hasStockIssues
+        - hasPriceChanges
+        - canCheckout
+
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+
+        version:
+          type: integer
+          minimum: 0
+          description: |
+            Current cart version for optimistic concurrency control.
+            An uncreated empty cart has version 0.
+            Incremented after every successful cart mutation.
+          example: 1    
+
+        totalQuantity:
+          type: integer
+          minimum: 0
+          description: Sum of all item quantities
+          example: 2
+
+        subtotal:
+          type: integer
+          minimum: 0
+          description: Sum of all line totals in paise
+          example: 10000000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        hasStockIssues:
+          type: boolean
+          description: Whether any cart item has insufficient inventory
+          example: false
+
+        hasPriceChanges:
+          type: boolean
+          description: Whether any item price has changed
+          example: true
+
+        canCheckout:
+          type: boolean
+          description: |
+            Whether the customer can proceed to checkout review.
+            False for empty carts or carts with stock issues.
+            Prices and inventory are revalidated at checkout.
+          example: true   
+
+    CartResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/Cart'     
+
+    AddCartItemRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - variantId
+        - quantity
+
+      properties:
+        variantId:
+          type: integer
+          minimum: 1
+          description: Unique identifier of the product variant
+          example: 1001
+
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Number of units to add
+          example: 2                    
+
+    UpdateCartItemRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - quantity
+        - expectedVersion
+
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Desired final quantity
+          example: 3
+
+        expectedVersion:
+          type: integer
+          minimum: 0
+          description: Cart version last observed by the client
+          example: 1      
