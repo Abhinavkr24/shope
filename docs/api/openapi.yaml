@@ -30,6 +30,13 @@ tags:
 
   - name: Payments
     description: Payment processing and verification
+
+  - name: Authentication
+    description: Customer authentication and session management
+
+  - name: Addresses
+    description: Customer shipping address management
+
 paths:
   /api/v1/categories:
     get:
@@ -1609,6 +1616,518 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new customer
+      operationId: registerCustomer
+
+      security: []
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+
+      responses:
+        '201':
+          description: Customer registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerProfileResponse'
+
+        '400':
+          description: Invalid registration details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '409':
+          description: Registration conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: REGISTRATION_CONFLICT
+                  message: Unable to register with these details
+                  requestId: req_1301
+
+        '429':
+          description: Too many registration attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Authenticate customer
+      operationId: loginCustomer
+
+      description: |
+        Authenticates customer credentials.
+        Issues a short-lived access token.
+        Sets an HTTP-only refresh cookie.
+        Merges the guest cart when applicable.
+
+      security: []
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+
+      responses:
+        '200':
+          description: Authentication successful
+          headers:
+            Set-Cookie:
+              description: Refresh token cookie
+              schema:
+                type: string
+              example: refresh_token=mock_token; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth; Max-Age=604800
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_CREDENTIALS
+                  message: Invalid email or password
+                  requestId: req_1302
+
+        '429':
+          description: Too many login attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/refresh:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh customer session
+      operationId: refreshSession
+
+      description: |
+        Validates the refresh token cookie.
+        Rotates the refresh token.
+        Issues a new access token.
+
+      security:
+        - RefreshCookie: []
+
+      responses:
+        '200':
+          description: Session refreshed successfully
+          headers:
+            Set-Cookie:
+              description: Rotated refresh token cookie
+              schema:
+                type: string
+              example: refresh_token=new_mock_token; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth; Max-Age=604800
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+
+        '401':
+          description: Invalid or expired session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: SESSION_EXPIRED
+                  message: Please log in again
+                  requestId: req_1303
+
+        '429':
+          description: Too many refresh attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: End current customer session
+      operationId: logoutCustomer
+
+      description: |
+        Revokes the current refresh session when present.
+        Clears the refresh token cookie.
+        Repeated logout requests are safe.
+
+      security:
+        - RefreshCookie: []
+        - {}
+
+      responses:
+        '204':
+          description: Session cleared successfully
+          headers:
+            Set-Cookie:
+              description: Expired refresh token cookie
+              schema:
+                type: string
+              example: refresh_token=; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth; Max-Age=0
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/me:
+    get:
+      tags:
+        - Authentication
+      summary: Retrieve authenticated customer profile
+      operationId: getCurrentCustomer
+
+      security:
+        - BearerAuth: []
+
+      responses:
+        '200':
+          description: Customer profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerProfileResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/addresses:
+    get:
+      tags:
+        - Addresses
+
+      summary: Retrieve saved addresses
+      operationId: listAddresses
+
+      description: |
+        Returns addresses belonging to the
+        authenticated customer.
+
+        Default address appears first.
+        Returns an empty array when no addresses exist.
+
+      security:
+        - BearerAuth: []
+
+      responses:
+        '200':
+          description: Addresses retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressListResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      tags:
+        - Addresses
+
+      summary: Create a shipping address
+      operationId: createAddress
+
+      description: |
+        Creates an address for the authenticated customer.
+
+        The first address automatically becomes default.
+        A customer may save up to 10 addresses.
+
+      security:
+        - BearerAuth: []
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddressRequest'
+
+      responses:
+        '201':
+          description: Address created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+
+        '400':
+          description: Invalid address details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '409':
+          description: Address limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADDRESS_LIMIT_EXCEEDED
+                  message: Maximum of 10 saved addresses allowed
+                  requestId: req_1401
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/addresses/{addressId}:
+    parameters:
+      - $ref: '#/components/parameters/AddressId'
+
+    put:
+      tags:
+        - Addresses
+
+      summary: Replace an existing shipping address
+      operationId: updateAddress
+
+      description: |
+        Replaces an address belonging to the customer.
+        Existing order snapshots remain unchanged.
+        The default address flag is preserved.
+
+      security:
+        - BearerAuth: []
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddressRequest'
+
+      responses:
+        '200':
+          description: Address updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+
+        '400':
+          description: Invalid address details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Address not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADDRESS_NOT_FOUND
+                  message: Address not found
+                  requestId: req_1402
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      tags:
+        - Addresses
+
+      summary: Delete a saved address
+      operationId: deleteAddress
+
+      description: |
+        Removes the address from the customer's address book.
+
+        If the default address is removed,
+        another available address becomes default.
+
+        Historical order addresses remain unchanged.
+
+      security:
+        - BearerAuth: []
+
+      responses:
+        '204':
+          description: Address deleted successfully
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Address not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/addresses/{addressId}/default:
+    patch:
+      tags:
+        - Addresses
+
+      summary: Set default shipping address
+      operationId: setDefaultAddress
+
+      description: |
+        Sets the selected address as default.
+
+        Clears the previous default address
+        within the same database transaction.
+
+        Repeated requests for the current
+        default address are safe.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/AddressId'
+
+      responses:
+        '200':
+          description: Default address updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Address not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
 
   securitySchemes:
@@ -1616,6 +2135,12 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+
+    RefreshCookie:
+      type: apiKey
+      in: cookie
+      name: refresh_token
+      description: HTTP-only refresh session cookie
 
   parameters:
     CartVersion:
@@ -1637,6 +2162,16 @@ components:
         type: integer
         minimum: 1
       example: 501
+
+    AddressId:
+      name: addressId
+      in: path
+      required: true
+      description: Customer shipping address identifier
+      schema:
+        type: integer
+        minimum: 1
+      example: 901
 
     IdempotencyKey:
       name: Idempotency-Key
@@ -2931,3 +3466,297 @@ components:
         received:
           type: boolean
           example: true
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - fullName
+        - email
+        - password
+
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Rahul Kumar
+
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          example: rahul@example.com
+
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 15
+          maxLength: 128
+          example: ExamplePasswordForTesting123
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - email
+        - password
+
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          example: rahul@example.com
+
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+          example: ExamplePasswordForTesting123
+
+    CustomerProfile:
+      type: object
+      additionalProperties: false
+
+      required:
+        - id
+        - fullName
+        - email
+        - createdAt
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 101
+
+        fullName:
+          type: string
+          example: Rahul Kumar
+
+        email:
+          type: string
+          format: email
+          example: rahul@example.com
+
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-25T10:00:00Z'
+
+    CustomerProfileResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/CustomerProfile'
+
+    AuthResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+
+          required:
+            - customer
+            - accessToken
+            - tokenType
+            - expiresIn
+
+          properties:
+            customer:
+              $ref: '#/components/schemas/CustomerProfile'
+
+            accessToken:
+              type: string
+              description: Short-lived JWT access token
+              example: mock_access_token
+
+            tokenType:
+              type: string
+              enum:
+                - Bearer
+              example: Bearer
+
+            expiresIn:
+              type: integer
+              minimum: 1
+              description: Access token lifetime in seconds
+              example: 900
+
+    AddressRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - fullName
+        - phone
+        - addressLine1
+        - city
+        - state
+        - postalCode
+        - country
+
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Rahul Kumar
+
+        phone:
+          type: string
+          pattern: '^\+91[6-9][0-9]{9}$'
+          example: '+919000000000'
+
+        addressLine1:
+          type: string
+          minLength: 5
+          maxLength: 200
+          example: 24 Example Street
+
+        addressLine2:
+          type: string
+          maxLength: 200
+          example: Apartment 402
+
+        city:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Bengaluru
+
+        state:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Karnataka
+
+        postalCode:
+          type: string
+          pattern: '^[1-9][0-9]{5}$'
+          example: '560001'
+
+        country:
+          type: string
+          enum:
+            - IN
+          example: IN
+
+        label:
+          type: string
+          enum:
+            - HOME
+            - WORK
+            - OTHER
+          default: HOME
+          example: HOME
+
+    Address:
+      type: object
+      additionalProperties: false
+
+      required:
+        - id
+        - fullName
+        - phone
+        - addressLine1
+        - city
+        - state
+        - postalCode
+        - country
+        - label
+        - isDefault
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 901
+
+        fullName:
+          type: string
+          example: Rahul Kumar
+
+        phone:
+          type: string
+          example: '+919000000000'
+
+        addressLine1:
+          type: string
+          example: 24 Example Street
+
+        addressLine2:
+          type: string
+          example: Apartment 402
+
+        city:
+          type: string
+          example: Bengaluru
+
+        state:
+          type: string
+          example: Karnataka
+
+        postalCode:
+          type: string
+          example: '560001'
+
+        country:
+          type: string
+          enum:
+            - IN
+          example: IN
+
+        label:
+          type: string
+          enum:
+            - HOME
+            - WORK
+            - OTHER
+          example: HOME
+
+        isDefault:
+          type: boolean
+          example: true
+
+    AddressResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/Address'
+
+    AddressListResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/Address'
