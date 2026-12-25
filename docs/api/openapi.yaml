@@ -805,6 +805,385 @@ paths:
                   message: Please try again later
                   requestId: req_610
 
+  /api/v1/orders:
+    get:
+      tags:
+        - Orders
+
+      summary: Retrieve customer order history
+      operationId: listOrders
+
+      description: |
+        Returns paginated order history belonging
+        to the authenticated customer.
+
+        Customer identity is determined from
+        the verified access token.
+
+        Orders are sorted by creation date.
+        Order ID is used as a deterministic tie-breaker.
+
+        Returns an empty array when no orders match.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - name: page
+          in: query
+          description: Requested page number
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+
+        - name: limit
+          in: query
+          description: Number of orders per page
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+
+        - name: status
+          in: query
+          description: Filter by order status
+          schema:
+            $ref: '#/components/schemas/OrderStatus'
+
+        - name: sort
+          in: query
+          description: Sort orders by creation date
+          schema:
+            type: string
+            enum:
+              - newest
+              - oldest
+            default: newest
+
+      responses:
+        '200':
+          description: Order history retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderListResponse'
+              examples:
+                orderHistory:
+                  value:
+                    data:
+                      - orderId: 501
+                        orderNumber: SHP-2026-000501
+                        orderStatus: CONFIRMED
+                        paymentStatus: CAPTURED
+                        totalAmount: 7495000
+                        currency: INR
+                        totalQuantity: 3
+                        version: 2
+                        canCancel: true
+                        createdAt: '2026-12-24T10:00:00Z'
+
+                      - orderId: 500
+                        orderNumber: SHP-2026-000500
+                        orderStatus: DELIVERED
+                        paymentStatus: CAPTURED
+                        totalAmount: 5000000
+                        currency: INR
+                        totalQuantity: 1
+                        version: 5
+                        canCancel: false
+                        createdAt: '2026-12-20T10:00:00Z'
+
+                    pagination:
+                      page: 1
+                      limit: 10
+                      total: 2
+                      totalPages: 1
+                      hasNextPage: false
+                      hasPreviousPage: false
+
+                emptyHistory:
+                  value:
+                    data: []
+                    pagination:
+                      page: 1
+                      limit: 10
+                      total: 0
+                      totalPages: 0
+                      hasNextPage: false
+                      hasPreviousPage: false
+
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_QUERY_PARAMETERS
+                  message: Invalid order filters
+                  requestId: req_701
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: UNAUTHORIZED
+                  message: Please log in to view your orders
+                  requestId: req_702
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INTERNAL_SERVER_ERROR
+                  message: An unexpected error occurred
+                  requestId: req_703
+
+  /api/v1/orders/{orderId}:
+    get:
+      tags:
+        - Orders
+
+      summary: Retrieve individual order details
+      operationId: getOrderById
+
+      description: |
+        Retrieves a specific order belonging
+        to the authenticated customer.
+
+        Product information and shipping address
+        are retrieved from historical snapshots.
+
+        Returns 404 when the order does not exist
+        or belongs to another customer.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+
+      responses:
+        '200':
+          description: Order retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderDetailsResponse'
+
+        '400':
+          description: Invalid order identifier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_ORDER_ID
+                  message: Invalid order identifier
+                  requestId: req_801
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: UNAUTHORIZED
+                  message: Authentication required
+                  requestId: req_802
+
+        '404':
+          description: Order not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ORDER_NOT_FOUND
+                  message: Order not found
+                  requestId: req_803
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INTERNAL_SERVER_ERROR
+                  message: An unexpected error occurred
+                  requestId: req_804
+
+  /api/v1/orders/{orderId}/cancel:
+    post:
+      tags:
+        - Orders
+
+      summary: Cancel an eligible order
+      operationId: cancelOrder
+
+      description: |
+        Cancels an eligible order belonging to
+        the authenticated customer.
+
+        Cancellation is permitted for orders in
+        PENDING_PAYMENT, CONFIRMED or PROCESSING
+        before shipment commitment.
+
+        Validates the expected order version.
+
+        Inventory restoration and cancellation
+        are performed atomically.
+
+        Captured payments initiate an asynchronous
+        refund through a transactional outbox.
+
+        Retrying a successful cancellation with
+        the same idempotency key and payload
+        returns the original result.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelOrderRequest'
+
+      responses:
+        '200':
+          description: Order cancelled successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelOrderResponse'
+              examples:
+                paidOrder:
+                  value:
+                    data:
+                      orderId: 501
+                      orderNumber: SHP-2026-000501
+                      orderStatus: CANCELLED
+                      paymentStatus: REFUND_PENDING
+                      cancellationReason: CHANGE_OF_MIND
+                      cancelledAt: '2026-12-25T10:30:00Z'
+                      refundRequired: true
+                      refundAmount: 7495000
+                      currency: INR
+                      version: 3
+                      canCancel: false
+
+                unpaidOrder:
+                  value:
+                    data:
+                      orderId: 502
+                      orderNumber: SHP-2026-000502
+                      orderStatus: CANCELLED
+                      paymentStatus: FAILED
+                      cancellationReason: ORDERED_BY_MISTAKE
+                      cancelledAt: '2026-12-25T10:30:00Z'
+                      refundRequired: false
+                      version: 2
+                      canCancel: false
+
+        '400':
+          description: Invalid cancellation request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Order not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ORDER_NOT_FOUND
+                  message: Order not found
+                  requestId: req_901
+
+        '409':
+          description: Cancellation conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                alreadyShipped:
+                  value:
+                    error:
+                      code: ORDER_ALREADY_SHIPPED
+                      message: Shipped orders cannot be cancelled
+                      requestId: req_902
+
+                alreadyCancelled:
+                  value:
+                    error:
+                      code: ORDER_ALREADY_CANCELLED
+                      message: Order has already been cancelled
+                      requestId: req_903
+
+                versionConflict:
+                  value:
+                    error:
+                      code: ORDER_VERSION_CONFLICT
+                      message: Order has changed. Please refresh.
+                      requestId: req_904
+
+                idempotencyConflict:
+                  value:
+                    error:
+                      code: IDEMPOTENCY_KEY_REUSED
+                      message: Key already used with different data
+                      requestId: req_905
+
+                invalidStatus:
+                  value:
+                    error:
+                      code: ORDER_NOT_CANCELLABLE
+                      message: Order cannot be cancelled
+                      requestId: req_906
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
 
   securitySchemes:
@@ -823,6 +1202,16 @@ components:
         type: integer
         minimum: 0
       example: 1
+
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: Unique order identifier
+      schema:
+        type: integer
+        minimum: 1
+      example: 501
 
     IdempotencyKey:
       name: Idempotency-Key
@@ -1512,3 +1901,381 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CheckoutResult'
+
+    OrderStatus:
+      type: string
+      description: Current lifecycle state of an order
+      enum:
+        - PENDING_PAYMENT
+        - CONFIRMED
+        - PROCESSING
+        - SHIPPED
+        - DELIVERED
+        - CANCELLED
+        - EXPIRED
+      example: CONFIRMED
+
+    PaymentStatus:
+      type: string
+      description: Current payment processing state
+      enum:
+        - PENDING
+        - AUTHORIZED
+        - CAPTURED
+        - FAILED
+        - RECONCILIATION_PENDING
+        - REFUND_PENDING
+        - REFUNDED
+      example: CAPTURED
+
+    OrderSummary:
+      type: object
+
+      required:
+        - orderId
+        - orderNumber
+        - orderStatus
+        - paymentStatus
+        - totalAmount
+        - currency
+        - totalQuantity
+        - version
+        - canCancel
+        - createdAt
+
+      properties:
+        orderId:
+          type: integer
+          minimum: 1
+          example: 501
+
+        orderNumber:
+          type: string
+          example: SHP-2026-000501
+
+        orderStatus:
+          $ref: '#/components/schemas/OrderStatus'
+
+        paymentStatus:
+          $ref: '#/components/schemas/PaymentStatus'
+
+        totalAmount:
+          type: integer
+          minimum: 0
+          description: Final order amount in paise
+          example: 7500000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        totalQuantity:
+          type: integer
+          minimum: 1
+          example: 3
+
+        version:
+          type: integer
+          minimum: 1
+          example: 2
+
+        canCancel:
+          type: boolean
+          description: Whether cancellation is currently permitted
+          example: true
+
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-24T10:00:00Z'
+
+    OrderListResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+        - pagination
+
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderSummary'
+
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    OrderItemSnapshot:
+      type: object
+      additionalProperties: false
+
+      required:
+        - variantId
+        - productName
+        - sku
+        - attributes
+        - quantity
+        - unitPrice
+        - lineTotal
+
+      properties:
+        variantId:
+          type: integer
+          minimum: 1
+          example: 1001
+
+        productName:
+          type: string
+          example: Samsung Galaxy S24
+
+        sku:
+          type: string
+          example: S24-01
+
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            ram: 8 GB
+            storage: 128 GB
+            color: Black
+
+        quantity:
+          type: integer
+          minimum: 1
+          example: 1
+
+        unitPrice:
+          type: integer
+          minimum: 0
+          description: Purchase-time unit price in paise
+          example: 5000000
+
+        lineTotal:
+          type: integer
+          minimum: 0
+          description: Purchase-time unit price multiplied by quantity
+          example: 5000000
+
+    ShippingAddressSnapshot:
+      type: object
+      additionalProperties: false
+
+      required:
+        - fullName
+        - phone
+        - addressLine1
+        - city
+        - state
+        - postalCode
+        - country
+
+      properties:
+        fullName:
+          type: string
+          example: Rahul Kumar
+
+        phone:
+          type: string
+          example: '+919000000000'
+
+        addressLine1:
+          type: string
+          example: 24 Example Street
+
+        addressLine2:
+          type: string
+          example: Apartment 402
+
+        city:
+          type: string
+          example: Bengaluru
+
+        state:
+          type: string
+          example: Karnataka
+
+        postalCode:
+          type: string
+          example: '560001'
+
+        country:
+          type: string
+          example: IN
+
+    OrderDetails:
+      type: object
+
+      allOf:
+        - $ref: '#/components/schemas/OrderSummary'
+
+        - type: object
+
+          required:
+            - items
+            - shippingAddress
+            - subtotal
+            - shippingFee
+            - discount
+            - tax
+
+          properties:
+            items:
+              type: array
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/OrderItemSnapshot'
+
+            shippingAddress:
+              $ref: '#/components/schemas/ShippingAddressSnapshot'
+
+            subtotal:
+              type: integer
+              minimum: 0
+              example: 7500000
+
+            shippingFee:
+              type: integer
+              minimum: 0
+              example: 5000
+
+            discount:
+              type: integer
+              minimum: 0
+              example: 10000
+
+            tax:
+              type: integer
+              minimum: 0
+              example: 0
+
+    OrderDetailsResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/OrderDetails'
+
+    CancellationReason:
+      type: string
+      description: Customer-provided cancellation reason
+      enum:
+        - ORDERED_BY_MISTAKE
+        - FOUND_BETTER_PRICE
+        - DELIVERY_TOO_LATE
+        - CHANGE_OF_MIND
+        - INCORRECT_ADDRESS
+        - OTHER
+      example: CHANGE_OF_MIND
+
+    CancelOrderRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - reason
+        - expectedVersion
+
+      properties:
+        reason:
+          $ref: '#/components/schemas/CancellationReason'
+
+        comments:
+          type: string
+          maxLength: 500
+          description: Optional cancellation explanation
+          example: Purchased another model
+
+        expectedVersion:
+          type: integer
+          minimum: 1
+          description: Last observed order version
+          example: 2
+
+    CancellationResult:
+      type: object
+      additionalProperties: false
+
+      required:
+        - orderId
+        - orderNumber
+        - orderStatus
+        - paymentStatus
+        - cancellationReason
+        - cancelledAt
+        - refundRequired
+        - version
+        - canCancel
+
+      properties:
+        orderId:
+          type: integer
+          minimum: 1
+          example: 501
+
+        orderNumber:
+          type: string
+          example: SHP-2026-000501
+
+        orderStatus:
+          type: string
+          enum:
+            - CANCELLED
+          example: CANCELLED
+
+        paymentStatus:
+          $ref: '#/components/schemas/PaymentStatus'
+
+        cancellationReason:
+          $ref: '#/components/schemas/CancellationReason'
+
+        cancelledAt:
+          type: string
+          format: date-time
+          example: '2026-12-25T10:30:00Z'
+
+        refundRequired:
+          type: boolean
+          example: true
+
+        refundAmount:
+          type: integer
+          minimum: 0
+          description: Refund amount in paise when applicable
+          example: 7495000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        version:
+          type: integer
+          minimum: 1
+          example: 3
+
+        canCancel:
+          type: boolean
+          enum:
+            - false
+          example: false
+
+    CancelOrderResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/CancellationResult'
