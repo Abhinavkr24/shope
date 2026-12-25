@@ -1,0 +1,3762 @@
+openapi: 3.0.3
+
+info:
+  title: Shope API
+  description: Electronics e-commerce platform API
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:4000
+    description: Local backend
+
+  - url: http://localhost:4010
+    description: Local mock server
+
+tags:
+  - name: Categories
+    description: Product category operations
+
+  - name: Products
+    description: Product catalog operations
+
+  - name: Cart
+    description: Shopping cart management
+
+  - name: Checkout
+    description: Checkout and inventory reservation operations
+
+  - name: Orders
+    description: Customer order management
+
+  - name: Payments
+    description: Payment processing and verification
+
+  - name: Authentication
+    description: Customer authentication and session management
+
+  - name: Addresses
+    description: Customer shipping address management
+
+paths:
+  /api/v1/categories:
+    get:
+      tags:
+        - Categories
+
+      summary: Retrieve all active categories
+
+      description: |
+        Returns active product categories.
+        Authentication is not required.
+        Returns an empty array when no categories exist.
+
+      operationId: getCategories
+
+      security: []
+
+      responses:
+        '200':
+          description: Categories retrieved successfully
+
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Category'
+
+              example:
+                data:
+                  - id: 1
+                    name: Smartphones
+                    slug: smartphones
+
+                  - id: 2
+                    name: Laptops
+                    slug: laptops
+
+                  - id: 3
+                    name: Headphones
+                    slug: headphones
+
+                  - id: 4
+                    name: Smartwatches
+                    slug: smartwatches
+
+                  - id: 5
+                    name: Accessories
+                    slug: accessories
+
+        '500':
+          description: Internal server error
+
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+              example:
+                error:
+                  code: INTERNAL_SERVER_ERROR
+                  message: Unable to fetch categories
+                  requestId: req_123456
+  /api/v1/products:
+    get:
+      tags:
+        - Products
+      summary: List products
+      operationId: listProducts
+      description: |
+        Returns a paginated list of products.
+
+        Search is case-insensitive.
+        All variant filters must match the same variant.
+        Each product appears only once.
+
+        Starting price is the lowest available matching
+        variant price, falling back to the lowest matching
+        price when all matching variants are unavailable.
+
+        Prices are represented in paise.
+        Minimum price must not exceed maximum price.
+
+        Sorting uses product ID ascending as a tie-breaker.
+        A valid page beyond the available results
+        returns an empty data array.
+
+      parameters:
+        - name: q
+          in: query
+          description: Search by product name
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+          example: phone
+
+        - name: category
+          in: query
+          description: Category slug
+          schema:
+            type: string
+            pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          example: smartphones
+
+        - name: brand
+          in: query
+          description: Brand slug
+          schema:
+            type: string
+            pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          example: samsung
+
+        - name: minPrice
+          in: query
+          description: Minimum price in paise
+          schema:
+            type: integer
+            minimum: 0
+          example: 1000000
+
+        - name: maxPrice
+          in: query
+          description: Maximum price in paise
+          schema:
+            type: integer
+            minimum: 0
+          example: 3000000
+
+        - name: ram
+          in: query
+          description: RAM capacity in GB
+          schema:
+            type: integer
+            minimum: 1
+          example: 8
+
+        - name: inStock
+          in: query
+          description: Filter variants by stock availability
+          schema:
+            type: boolean
+          example: true
+
+        - name: sort
+          in: query
+          description: Product sorting order
+          schema:
+            type: string
+            enum:
+              - newest
+              - price_asc
+              - price_desc
+            default: newest
+
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+
+      responses:
+        '200':
+          description: Products retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductListResponse'
+
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/products/{slug}:
+    get:
+      tags:
+        - Products
+      summary: Get product details
+      operationId: getProductBySlug
+      description: |
+        Retrieves a product by its unique slug.
+
+        Returns product information, specifications,
+        images and all active variants.
+
+        Out-of-stock variants remain visible.
+
+        Exact inventory quantities are not exposed.
+
+        Prices are represented in paise.
+
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: Unique URL-friendly product identifier
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          example: samsung-galaxy-s24
+
+      responses:
+        '200':
+          description: Product retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductDetailsResponse'
+
+        '400':
+          description: Invalid product slug
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Product not found or unavailable for display
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PRODUCT_NOT_FOUND
+                  message: Product not found
+                  requestId: req_abc123
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'   
+  /api/v1/cart:
+    get:
+      tags:
+        - Cart
+      summary: Retrieve current shopping cart
+      operationId: getCart
+
+      description: |
+        Retrieves the active shopping cart for a guest
+        or authenticated customer.
+
+        Returns an empty cart when no cart exists.
+
+        Prices are calculated using current product prices.
+        Inventory is not reserved by adding items to cart.
+        All monetary values are represented in paise.
+
+      responses:
+        '200':
+          description: Cart retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+        - Cart
+      summary: Clear the shopping cart
+      operationId: clearCart
+
+      description: |
+        Removes all items from the current cart.
+
+        The supplied cart version must match
+        the current cart version.
+
+        Clearing an already empty cart succeeds
+        when the version matches.
+
+        Returns an empty cart.
+
+      parameters:
+        - $ref: '#/components/parameters/CartVersion'
+
+      responses:
+        '200':
+          description: Cart cleared successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+              example:
+                data:
+                  version: 2
+                  items: []
+                  totalQuantity: 0
+                  subtotal: 0
+                  currency: INR
+                  hasStockIssues: false
+                  hasPriceChanges: false
+                  canCheckout: false
+
+        '400':
+          description: Invalid cart version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '409':
+          description: Cart version conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: CART_VERSION_CONFLICT
+                  message: Your cart has changed. Please refresh.
+                  requestId: req_501
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'                
+
+  /api/v1/cart/items:
+    post:
+      tags:
+        - Cart
+
+      summary: Add a product variant to the cart
+      operationId: addCartItem
+
+      description: |
+        Adds a product variant to the current cart.
+
+        If the variant already exists, its quantity
+        is increased by the requested amount.
+
+        The resulting quantity cannot exceed 5 units
+        per variant or the available inventory.
+
+        Prices are retrieved from the server.
+
+        Inventory is not reserved during this operation.
+
+        An idempotency key is required.
+        Retries of the same operation must reuse the same key.
+
+        Reusing a key with a different request payload
+        results in a conflict.
+
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddCartItemRequest'
+
+      responses:
+        '200':
+          description: Item added and updated cart returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+
+        '400':
+          description: Invalid request body or idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_REQUEST
+                  message: Quantity must be between 1 and 5
+                  requestId: req_12345
+
+        '404':
+          description: Product variant not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VARIANT_NOT_FOUND
+                  message: Requested product variant does not exist
+                  requestId: req_12346
+
+        '409':
+          description: Cart operation conflicts with current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                insufficientStock:
+                  value:
+                    error:
+                      code: INSUFFICIENT_STOCK
+                      message: Insufficient inventory
+                      requestId: req_12347
+
+                quantityLimit:
+                  value:
+                    error:
+                      code: QUANTITY_LIMIT_EXCEEDED
+                      message: Maximum quantity per variant is 5
+                      requestId: req_12348
+
+                idempotencyConflict:
+                  value:
+                    error:
+                      code: IDEMPOTENCY_KEY_REUSED
+                      message: Key already used with different request data
+                      requestId: req_12349
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INTERNAL_SERVER_ERROR
+                  message: An unexpected error occurred
+                  requestId: req_12350   
+
+  /api/v1/cart/items/{variantId}:
+    parameters:
+      - name: variantId
+        in: path
+        required: true
+        description: Product variant identifier
+        schema:
+          type: integer
+          minimum: 1
+        example: 1001
+
+    patch:
+      tags:
+        - Cart
+
+      summary: Update cart item quantity
+      operationId: updateCartItemQuantity
+
+      description: |
+        Sets the absolute quantity of an existing cart item.
+
+        The expected cart version must match the current
+        cart version to prevent lost updates.
+
+        Quantity must be between 1 and 5.
+
+        Use DELETE to remove the item completely.
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCartItemRequest'
+
+      responses:
+        '200':
+          description: Cart item updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+
+        '400':
+          description: Invalid quantity or version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Cart item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: CART_ITEM_NOT_FOUND
+                  message: Product does not exist in your cart
+                  requestId: req_301
+
+        '409':
+          description: Cart version or inventory conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                versionConflict:
+                  value:
+                    error:
+                      code: CART_VERSION_CONFLICT
+                      message: Your cart has changed. Please refresh.
+                      requestId: req_302
+
+                insufficientStock:
+                  value:
+                    error:
+                      code: INSUFFICIENT_STOCK
+                      message: Insufficient inventory
+                      requestId: req_303
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse' 
+    
+    delete:
+      tags:
+        - Cart
+
+      summary: Remove an item from the cart
+      operationId: removeCartItem
+
+      description: |
+        Removes the specified variant from the cart.
+
+        The supplied cart version must match
+        the current cart version.
+
+        Returns the updated cart.
+
+      parameters:
+        - $ref: '#/components/parameters/CartVersion'
+
+      responses:
+        '200':
+          description: Cart item removed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+
+        '400':
+          description: Invalid variant ID or cart version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Cart item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: CART_ITEM_NOT_FOUND
+                  message: Item does not exist in your cart
+                  requestId: req_401
+
+        '409':
+          description: Cart version conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: CART_VERSION_CONFLICT
+                  message: Your cart has changed. Please refresh.
+                  requestId: req_402
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/checkout:
+    post:
+      tags:
+        - Checkout
+
+      summary: Initiate checkout and reserve inventory
+      operationId: initiateCheckout
+
+      description: |
+        Creates a pending order from the authenticated
+        customer's current cart.
+
+        Validates cart version, address ownership,
+        product availability and current prices.
+
+        Calculates all monetary values on the server.
+
+        Reserves inventory for 10 minutes.
+
+        Inventory reservation and order creation
+        are performed atomically.
+
+        If any product cannot be reserved,
+        the entire operation is rolled back.
+
+        Payment processing occurs separately.
+
+        Returns the original result when a successful
+        operation is retried with the same idempotency key
+        and identical request data.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutRequest'
+
+      responses:
+        '201':
+          description: Pending order created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+
+        '400':
+          description: Invalid checkout request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_CHECKOUT_REQUEST
+                  message: Invalid checkout request
+                  requestId: req_601
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: UNAUTHORIZED
+                  message: Please log in to continue
+                  requestId: req_602
+
+        '404':
+          description: Shipping address not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADDRESS_NOT_FOUND
+                  message: Shipping address not found
+                  requestId: req_603
+
+        '409':
+          description: Checkout conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+
+                emptyCart:
+                  value:
+                    error:
+                      code: EMPTY_CART
+                      message: Cart is empty
+                      requestId: req_604
+
+                insufficientStock:
+                  value:
+                    error:
+                      code: INSUFFICIENT_STOCK
+                      message: Insufficient product inventory
+                      requestId: req_605
+
+                versionConflict:
+                  value:
+                    error:
+                      code: CART_VERSION_CONFLICT
+                      message: Cart has changed. Please refresh.
+                      requestId: req_606
+
+                idempotencyConflict:
+                  value:
+                    error:
+                      code: IDEMPOTENCY_KEY_REUSED
+                      message: Key already used with different data
+                      requestId: req_607
+
+                checkoutInProgress:
+                  value:
+                    error:
+                      code: CHECKOUT_ALREADY_EXISTS
+                      message: An active checkout already exists
+                      requestId: req_608
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INTERNAL_SERVER_ERROR
+                  message: An unexpected error occurred
+                  requestId: req_609
+
+        '503':
+          description: Service temporarily unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: SERVICE_UNAVAILABLE
+                  message: Please try again later
+                  requestId: req_610
+
+  /api/v1/orders:
+    get:
+      tags:
+        - Orders
+
+      summary: Retrieve customer order history
+      operationId: listOrders
+
+      description: |
+        Returns paginated order history belonging
+        to the authenticated customer.
+
+        Customer identity is determined from
+        the verified access token.
+
+        Orders are sorted by creation date.
+        Order ID is used as a deterministic tie-breaker.
+
+        Returns an empty array when no orders match.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - name: page
+          in: query
+          description: Requested page number
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+
+        - name: limit
+          in: query
+          description: Number of orders per page
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+
+        - name: status
+          in: query
+          description: Filter by order status
+          schema:
+            $ref: '#/components/schemas/OrderStatus'
+
+        - name: sort
+          in: query
+          description: Sort orders by creation date
+          schema:
+            type: string
+            enum:
+              - newest
+              - oldest
+            default: newest
+
+      responses:
+        '200':
+          description: Order history retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderListResponse'
+              examples:
+                orderHistory:
+                  value:
+                    data:
+                      - orderId: 501
+                        orderNumber: SHP-2026-000501
+                        orderStatus: CONFIRMED
+                        paymentStatus: CAPTURED
+                        totalAmount: 7495000
+                        currency: INR
+                        totalQuantity: 3
+                        version: 2
+                        canCancel: true
+                        createdAt: '2026-12-24T10:00:00Z'
+
+                      - orderId: 500
+                        orderNumber: SHP-2026-000500
+                        orderStatus: DELIVERED
+                        paymentStatus: CAPTURED
+                        totalAmount: 5000000
+                        currency: INR
+                        totalQuantity: 1
+                        version: 5
+                        canCancel: false
+                        createdAt: '2026-12-20T10:00:00Z'
+
+                    pagination:
+                      page: 1
+                      limit: 10
+                      total: 2
+                      totalPages: 1
+                      hasNextPage: false
+                      hasPreviousPage: false
+
+                emptyHistory:
+                  value:
+                    data: []
+                    pagination:
+                      page: 1
+                      limit: 10
+                      total: 0
+                      totalPages: 0
+                      hasNextPage: false
+                      hasPreviousPage: false
+
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_QUERY_PARAMETERS
+                  message: Invalid order filters
+                  requestId: req_701
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: UNAUTHORIZED
+                  message: Please log in to view your orders
+                  requestId: req_702
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INTERNAL_SERVER_ERROR
+                  message: An unexpected error occurred
+                  requestId: req_703
+
+  /api/v1/orders/{orderId}:
+    get:
+      tags:
+        - Orders
+
+      summary: Retrieve individual order details
+      operationId: getOrderById
+
+      description: |
+        Retrieves a specific order belonging
+        to the authenticated customer.
+
+        Product information and shipping address
+        are retrieved from historical snapshots.
+
+        Returns 404 when the order does not exist
+        or belongs to another customer.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+
+      responses:
+        '200':
+          description: Order retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderDetailsResponse'
+
+        '400':
+          description: Invalid order identifier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_ORDER_ID
+                  message: Invalid order identifier
+                  requestId: req_801
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: UNAUTHORIZED
+                  message: Authentication required
+                  requestId: req_802
+
+        '404':
+          description: Order not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ORDER_NOT_FOUND
+                  message: Order not found
+                  requestId: req_803
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INTERNAL_SERVER_ERROR
+                  message: An unexpected error occurred
+                  requestId: req_804
+
+  /api/v1/orders/{orderId}/cancel:
+    post:
+      tags:
+        - Orders
+
+      summary: Cancel an eligible order
+      operationId: cancelOrder
+
+      description: |
+        Cancels an eligible order belonging to
+        the authenticated customer.
+
+        Cancellation is permitted for orders in
+        PENDING_PAYMENT, CONFIRMED or PROCESSING
+        before shipment commitment.
+
+        Validates the expected order version.
+
+        Inventory restoration and cancellation
+        are performed atomically.
+
+        Captured payments initiate an asynchronous
+        refund through a transactional outbox.
+
+        Retrying a successful cancellation with
+        the same idempotency key and payload
+        returns the original result.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelOrderRequest'
+
+      responses:
+        '200':
+          description: Order cancelled successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelOrderResponse'
+              examples:
+                paidOrder:
+                  value:
+                    data:
+                      orderId: 501
+                      orderNumber: SHP-2026-000501
+                      orderStatus: CANCELLED
+                      paymentStatus: REFUND_PENDING
+                      cancellationReason: CHANGE_OF_MIND
+                      cancelledAt: '2026-12-25T10:30:00Z'
+                      refundRequired: true
+                      refundAmount: 7495000
+                      currency: INR
+                      version: 3
+                      canCancel: false
+
+                unpaidOrder:
+                  value:
+                    data:
+                      orderId: 502
+                      orderNumber: SHP-2026-000502
+                      orderStatus: CANCELLED
+                      paymentStatus: FAILED
+                      cancellationReason: ORDERED_BY_MISTAKE
+                      cancelledAt: '2026-12-25T10:30:00Z'
+                      refundRequired: false
+                      version: 2
+                      canCancel: false
+
+        '400':
+          description: Invalid cancellation request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Order not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ORDER_NOT_FOUND
+                  message: Order not found
+                  requestId: req_901
+
+        '409':
+          description: Cancellation conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                alreadyShipped:
+                  value:
+                    error:
+                      code: ORDER_ALREADY_SHIPPED
+                      message: Shipped orders cannot be cancelled
+                      requestId: req_902
+
+                alreadyCancelled:
+                  value:
+                    error:
+                      code: ORDER_ALREADY_CANCELLED
+                      message: Order has already been cancelled
+                      requestId: req_903
+
+                versionConflict:
+                  value:
+                    error:
+                      code: ORDER_VERSION_CONFLICT
+                      message: Order has changed. Please refresh.
+                      requestId: req_904
+
+                idempotencyConflict:
+                  value:
+                    error:
+                      code: IDEMPOTENCY_KEY_REUSED
+                      message: Key already used with different data
+                      requestId: req_905
+
+                invalidStatus:
+                  value:
+                    error:
+                      code: ORDER_NOT_CANCELLABLE
+                      message: Order cannot be cancelled
+                      requestId: req_906
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/payments/orders:
+    post:
+      tags:
+        - Payments
+
+      summary: Create or retrieve a payment gateway order
+      operationId: createPaymentOrder
+
+      description: |
+        Creates a Razorpay order for an eligible
+        pending Shope order.
+
+        The payable amount and currency are retrieved
+        from the internal order record.
+
+        Validates order ownership, payment status
+        and inventory reservation expiration.
+
+        Returns an existing usable gateway order
+        when one has already been created.
+
+        Retries must reuse the same idempotency key.
+
+        Secret gateway credentials are never returned.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentOrderRequest'
+
+      responses:
+        '200':
+          description: Existing payment order retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentOrderResponse'
+
+        '201':
+          description: Payment order created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentOrderResponse'
+
+        '400':
+          description: Invalid payment request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Order not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ORDER_NOT_FOUND
+                  message: Order not found
+                  requestId: req_1001
+
+        '409':
+          description: Payment initiation conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+              examples:
+                alreadyPaid:
+                  value:
+                    error:
+                      code: ORDER_ALREADY_PAID
+                      message: Payment has already been completed
+                      requestId: req_1002
+
+                reservationExpired:
+                  value:
+                    error:
+                      code: RESERVATION_EXPIRED
+                      message: Inventory reservation has expired
+                      requestId: req_1003
+
+                orderCancelled:
+                  value:
+                    error:
+                      code: ORDER_CANCELLED
+                      message: Cancelled orders cannot be paid
+                      requestId: req_1004
+
+                idempotencyConflict:
+                  value:
+                    error:
+                      code: IDEMPOTENCY_KEY_REUSED
+                      message: Key already used with different data
+                      requestId: req_1005
+
+                paymentProcessing:
+                  value:
+                    error:
+                      code: PAYMENT_PROCESSING
+                      message: Payment status is being verified
+                      requestId: req_1006
+
+        '502':
+          description: Invalid payment gateway response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PAYMENT_GATEWAY_ERROR
+                  message: Unable to process gateway response
+                  requestId: req_1007
+
+        '503':
+          description: Payment service temporarily unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PAYMENT_SERVICE_UNAVAILABLE
+                  message: Payment service temporarily unavailable
+                  requestId: req_1008
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/payments/verify:
+    post:
+      tags:
+        - Payments
+
+      summary: Verify payment checkout response
+      operationId: verifyPayment
+
+      description: |
+        Verifies the payment signature using
+        server-side gateway credentials.
+
+        Validates order ownership, gateway order
+        association, amount and currency.
+
+        Confirms payment capture using trusted
+        gateway information.
+
+        Duplicate verification requests must
+        not duplicate inventory deductions.
+
+      security:
+        - BearerAuth: []
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyPaymentRequest'
+
+      responses:
+        '200':
+          description: Payment successfully verified and confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResultResponse'
+              example:
+                data:
+                  orderId: 501
+                  gatewayOrderId: order_ABC123456789
+                  gatewayPaymentId: pay_XYZ123456789
+                  orderStatus: CONFIRMED
+                  paymentStatus: CAPTURED
+                  amount: 7495000
+                  currency: INR
+                  paidAt: '2026-12-25T10:05:00Z'
+
+        '202':
+          description: Payment verification still pending
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResultResponse'
+              example:
+                data:
+                  orderId: 501
+                  gatewayOrderId: order_ABC123456789
+                  gatewayPaymentId: pay_XYZ123456789
+                  orderStatus: PENDING_PAYMENT
+                  paymentStatus: RECONCILIATION_PENDING
+                  amount: 7495000
+                  currency: INR
+                  paidAt: null
+
+        '400':
+          description: Invalid payment request or signature
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_PAYMENT_SIGNATURE
+                  message: Payment verification failed
+                  requestId: req_1101
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Order not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '409':
+          description: Payment conflicts with order state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: PAYMENT_STATE_CONFLICT
+                  message: Payment conflicts with order state
+                  requestId: req_1102
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/orders/{orderId}/payment:
+    get:
+      tags:
+        - Payments
+
+      summary: Retrieve payment status
+      operationId: getOrderPaymentStatus
+
+      description: |
+        Returns the current stored payment status
+        for an order belonging to the authenticated
+        customer.
+
+        Supports payment verification polling.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+
+      responses:
+        '200':
+          description: Payment status retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResultResponse'
+              examples:
+                captured:
+                  value:
+                    data:
+                      orderId: 501
+                      gatewayOrderId: order_ABC123456789
+                      gatewayPaymentId: pay_XYZ123456789
+                      orderStatus: CONFIRMED
+                      paymentStatus: CAPTURED
+                      amount: 7495000
+                      currency: INR
+                      paidAt: '2026-12-25T10:05:00Z'
+
+                pending:
+                  value:
+                    data:
+                      orderId: 501
+                      gatewayOrderId: order_ABC123456789
+                      gatewayPaymentId: null
+                      orderStatus: PENDING_PAYMENT
+                      paymentStatus: PENDING
+                      amount: 7495000
+                      currency: INR
+                      paidAt: null
+
+        '400':
+          description: Invalid order identifier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Order or payment record not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/webhooks/razorpay:
+    post:
+      tags:
+        - Payments
+
+      summary: Receive Razorpay webhook events
+      operationId: receiveRazorpayWebhook
+
+      description: |
+        Receives asynchronous payment gateway events.
+
+        Verifies the webhook signature against
+        the original raw request body.
+
+        Stores verified events durably before
+        acknowledging successful receipt.
+
+        Duplicate events are acknowledged without
+        repeating business operations.
+
+        Event processing must tolerate
+        out-of-order delivery.
+
+      security: []
+
+      parameters:
+        - name: X-Razorpay-Signature
+          in: header
+          required: true
+          description: Webhook authentication signature
+          schema:
+            type: string
+            minLength: 1
+          example: mock_webhook_signature
+
+        - name: X-Razorpay-Event-Id
+          in: header
+          required: true
+          description: Unique gateway event identifier
+          schema:
+            type: string
+            minLength: 1
+          example: evt_ABC123456789
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RazorpayWebhookEvent'
+
+      responses:
+        '200':
+          description: Event received or already processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAcknowledgement'
+              example:
+                received: true
+
+        '400':
+          description: Invalid webhook payload or signature
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_WEBHOOK
+                  message: Webhook validation failed
+                  requestId: req_1201
+
+        '500':
+          description: Unable to persist webhook event
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new customer
+      operationId: registerCustomer
+
+      security: []
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+
+      responses:
+        '201':
+          description: Customer registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerProfileResponse'
+
+        '400':
+          description: Invalid registration details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '409':
+          description: Registration conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: REGISTRATION_CONFLICT
+                  message: Unable to register with these details
+                  requestId: req_1301
+
+        '429':
+          description: Too many registration attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Authenticate customer
+      operationId: loginCustomer
+
+      description: |
+        Authenticates customer credentials.
+        Issues a short-lived access token.
+        Sets an HTTP-only refresh cookie.
+        Merges the guest cart when applicable.
+
+      security: []
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+
+      responses:
+        '200':
+          description: Authentication successful
+          headers:
+            Set-Cookie:
+              description: Refresh token cookie
+              schema:
+                type: string
+              example: refresh_token=mock_token; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth; Max-Age=604800
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_CREDENTIALS
+                  message: Invalid email or password
+                  requestId: req_1302
+
+        '429':
+          description: Too many login attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/refresh:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh customer session
+      operationId: refreshSession
+
+      description: |
+        Validates the refresh token cookie.
+        Rotates the refresh token.
+        Issues a new access token.
+
+      security:
+        - RefreshCookie: []
+
+      responses:
+        '200':
+          description: Session refreshed successfully
+          headers:
+            Set-Cookie:
+              description: Rotated refresh token cookie
+              schema:
+                type: string
+              example: refresh_token=new_mock_token; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth; Max-Age=604800
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+
+        '401':
+          description: Invalid or expired session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: SESSION_EXPIRED
+                  message: Please log in again
+                  requestId: req_1303
+
+        '429':
+          description: Too many refresh attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: End current customer session
+      operationId: logoutCustomer
+
+      description: |
+        Revokes the current refresh session when present.
+        Clears the refresh token cookie.
+        Repeated logout requests are safe.
+
+      security:
+        - RefreshCookie: []
+        - {}
+
+      responses:
+        '204':
+          description: Session cleared successfully
+          headers:
+            Set-Cookie:
+              description: Expired refresh token cookie
+              schema:
+                type: string
+              example: refresh_token=; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth; Max-Age=0
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/me:
+    get:
+      tags:
+        - Authentication
+      summary: Retrieve authenticated customer profile
+      operationId: getCurrentCustomer
+
+      security:
+        - BearerAuth: []
+
+      responses:
+        '200':
+          description: Customer profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerProfileResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/addresses:
+    get:
+      tags:
+        - Addresses
+
+      summary: Retrieve saved addresses
+      operationId: listAddresses
+
+      description: |
+        Returns addresses belonging to the
+        authenticated customer.
+
+        Default address appears first.
+        Returns an empty array when no addresses exist.
+
+      security:
+        - BearerAuth: []
+
+      responses:
+        '200':
+          description: Addresses retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressListResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      tags:
+        - Addresses
+
+      summary: Create a shipping address
+      operationId: createAddress
+
+      description: |
+        Creates an address for the authenticated customer.
+
+        The first address automatically becomes default.
+        A customer may save up to 10 addresses.
+
+      security:
+        - BearerAuth: []
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddressRequest'
+
+      responses:
+        '201':
+          description: Address created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+
+        '400':
+          description: Invalid address details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '409':
+          description: Address limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADDRESS_LIMIT_EXCEEDED
+                  message: Maximum of 10 saved addresses allowed
+                  requestId: req_1401
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/addresses/{addressId}:
+    parameters:
+      - $ref: '#/components/parameters/AddressId'
+
+    put:
+      tags:
+        - Addresses
+
+      summary: Replace an existing shipping address
+      operationId: updateAddress
+
+      description: |
+        Replaces an address belonging to the customer.
+        Existing order snapshots remain unchanged.
+        The default address flag is preserved.
+
+      security:
+        - BearerAuth: []
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddressRequest'
+
+      responses:
+        '200':
+          description: Address updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+
+        '400':
+          description: Invalid address details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Address not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ADDRESS_NOT_FOUND
+                  message: Address not found
+                  requestId: req_1402
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      tags:
+        - Addresses
+
+      summary: Delete a saved address
+      operationId: deleteAddress
+
+      description: |
+        Removes the address from the customer's address book.
+
+        If the default address is removed,
+        another available address becomes default.
+
+        Historical order addresses remain unchanged.
+
+      security:
+        - BearerAuth: []
+
+      responses:
+        '204':
+          description: Address deleted successfully
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Address not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/addresses/{addressId}/default:
+    patch:
+      tags:
+        - Addresses
+
+      summary: Set default shipping address
+      operationId: setDefaultAddress
+
+      description: |
+        Sets the selected address as default.
+
+        Clears the previous default address
+        within the same database transaction.
+
+        Repeated requests for the current
+        default address are safe.
+
+      security:
+        - BearerAuth: []
+
+      parameters:
+        - $ref: '#/components/parameters/AddressId'
+
+      responses:
+        '200':
+          description: Default address updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressResponse'
+
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '404':
+          description: Address not found or inaccessible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+    RefreshCookie:
+      type: apiKey
+      in: cookie
+      name: refresh_token
+      description: HTTP-only refresh session cookie
+
+  parameters:
+    CartVersion:
+      name: X-Cart-Version
+      in: header
+      required: true
+      description: Last known cart version
+      schema:
+        type: integer
+        minimum: 0
+      example: 1
+
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: Unique order identifier
+      schema:
+        type: integer
+        minimum: 1
+      example: 501
+
+    AddressId:
+      name: addressId
+      in: path
+      required: true
+      description: Customer shipping address identifier
+      schema:
+        type: integer
+        minimum: 1
+      example: 901
+
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Unique identifier for a logical operation.
+        The same key must be reused during retries.
+        Different operations must use different keys.
+      schema:
+        type: string
+        format: uuid
+      example: 550e8400-e29b-41d4-a716-446655440000
+
+  schemas:
+
+    Category:
+      type: object
+
+      required:
+        - id
+        - name
+        - slug
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 1
+
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Smartphones
+
+        slug:
+          type: string
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          example: smartphones
+
+    ErrorResponse:
+      type: object
+
+      required:
+        - error
+
+      properties:
+        error:
+          type: object
+
+          required:
+            - code
+            - message
+            - requestId
+
+          properties:
+            code:
+              type: string
+
+            message:
+              type: string
+
+            requestId:
+              type: string
+
+    ProductSummary:
+      type: object
+      required:
+        - id
+        - name
+        - slug
+        - brand
+        - category
+        - thumbnail
+        - startingPrice
+        - currency
+        - inStock
+        - variantCount
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 103
+
+        name:
+          type: string
+          example: Phone C
+
+        slug:
+          type: string
+          example: phone-c
+
+        brand:
+          type: string
+          example: Brand C
+
+        category:
+          type: string
+          example: smartphones
+
+        thumbnail:
+          type: string
+          example: /images/phone-c.webp
+
+        startingPrice:
+          type: integer
+          minimum: 0
+          description: Starting price in paise
+          example: 2700000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        inStock:
+          type: boolean
+          description: Whether a matching variant is available
+          example: true
+
+        variantCount:
+          type: integer
+          minimum: 1
+          description: Total variants of this product
+          example: 2
+
+    Pagination:
+      type: object
+      required:
+        - page
+        - limit
+        - total
+        - totalPages
+        - hasNextPage
+        - hasPreviousPage
+
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+
+        total:
+          type: integer
+          minimum: 0
+          description: Total distinct matching products
+          example: 1
+
+        totalPages:
+          type: integer
+          minimum: 0
+          example: 1
+
+        hasNextPage:
+          type: boolean
+          example: false
+
+        hasPreviousPage:
+          type: boolean
+          example: false
+
+    ProductListResponse:
+      type: object
+      required:
+        - data
+        - pagination
+
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductSummary'
+
+        pagination:
+          $ref: '#/components/schemas/Pagination'          
+
+
+    ProductVariant:
+      type: object
+      additionalProperties: false
+
+      required:
+        - id
+        - sku
+        - price
+        - stockStatus
+        - attributes
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 1001
+
+        sku:
+          type: string
+          minLength: 1
+          example: S24-01
+
+        price:
+          type: integer
+          minimum: 0
+          description: Selling price in paise
+          example: 5000000
+
+        stockStatus:
+          type: string
+          description: Public inventory availability
+          enum:
+            - IN_STOCK
+            - LOW_STOCK
+            - OUT_OF_STOCK
+          example: IN_STOCK
+
+        attributes:
+          type: object
+          description: Variant-specific product attributes
+          additionalProperties:
+            type: string
+          example:
+            ram: 8 GB
+            storage: 128 GB
+            color: Black     
+
+    ProductDetails:
+      type: object
+
+      required:
+        - id
+        - name
+        - slug
+        - brand
+        - category
+        - description
+        - currency
+        - images
+        - specifications
+        - variants
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 101
+
+        name:
+          type: string
+          example: Samsung Galaxy S24
+
+        slug:
+          type: string
+          example: samsung-galaxy-s24
+
+        brand:
+          type: string
+          example: Samsung
+
+        category:
+          type: string
+          example: smartphones
+
+        description:
+          type: string
+          example: Samsung flagship smartphone
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        images:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          example:
+            - /images/s24-front.webp
+            - /images/s24-back.webp
+            - /images/s24-side.webp
+
+        specifications:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            display: 6.2 inch AMOLED
+            battery: 4000 mAh
+            camera: 50 MP
+
+        variants:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ProductVariant'
+          example:
+            - id: 1001
+              sku: S24-01
+              price: 5000000
+              stockStatus: IN_STOCK
+              attributes:
+                ram: 8 GB
+                storage: 128 GB
+                color: Black
+
+            - id: 1002
+              sku: S24-02
+              price: 5500000
+              stockStatus: LOW_STOCK
+              attributes:
+                ram: 8 GB
+                storage: 256 GB
+                color: Black
+
+            - id: 1003
+              sku: S24-03
+              price: 5100000
+              stockStatus: OUT_OF_STOCK
+              attributes:
+                ram: 8 GB
+                storage: 128 GB
+                color: Blue
+
+            - id: 1004
+              sku: S24-04
+              price: 6000000
+              stockStatus: IN_STOCK
+              attributes:
+                ram: 12 GB
+                storage: 256 GB
+                color: Blue 
+
+    ProductDetailsResponse:
+      type: object
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/ProductDetails'       
+          
+    CartItem:
+      type: object
+      additionalProperties: false
+
+      required:
+        - variantId
+        - productId
+        - productName
+        - slug
+        - thumbnail
+        - sku
+        - attributes
+        - quantity
+        - unitPrice
+        - priceAtAddition
+        - priceChanged
+        - lineTotal
+        - stockStatus
+        - hasStockIssue
+
+      properties:
+        variantId:
+          type: integer
+          minimum: 1
+          example: 1001
+
+        productId:
+          type: integer
+          minimum: 1
+          example: 101
+
+        productName:
+          type: string
+          example: Samsung Galaxy S24
+
+        slug:
+          type: string
+          example: samsung-galaxy-s24
+
+        thumbnail:
+          type: string
+          example: /images/s24-front.webp
+
+        sku:
+          type: string
+          example: S24-01
+
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            ram: 8 GB
+            storage: 128 GB
+            color: Black
+
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 5
+          example: 2
+
+        unitPrice:
+          type: integer
+          minimum: 0
+          description: Current selling price in paise
+          example: 5000000
+
+        priceAtAddition:
+          type: integer
+          minimum: 0
+          description: Unit price when first added to cart
+          example: 4800000
+
+        priceChanged:
+          type: boolean
+          description: Whether the current price differs from the original price
+          example: true
+
+        lineTotal:
+          type: integer
+          minimum: 0
+          description: Current unit price multiplied by quantity
+          example: 10000000
+
+        stockStatus:
+          type: string
+          enum:
+            - IN_STOCK
+            - LOW_STOCK
+            - OUT_OF_STOCK
+          example: IN_STOCK
+
+        hasStockIssue:
+          type: boolean
+          description: Whether the requested quantity exceeds available inventory
+          example: false
+
+        availableQuantity:
+          type: integer
+          minimum: 0
+          description: |
+            Returned only when inventory is insufficient
+            to fulfil the requested quantity.   
+
+    Cart:
+      type: object
+      additionalProperties: false
+
+      required:
+        - items
+        - version
+        - totalQuantity
+        - subtotal
+        - currency
+        - hasStockIssues
+        - hasPriceChanges
+        - canCheckout
+
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+
+        version:
+          type: integer
+          minimum: 0
+          description: |
+            Current cart version for optimistic concurrency control.
+            An uncreated empty cart has version 0.
+            Incremented after every successful cart mutation.
+          example: 1    
+
+        totalQuantity:
+          type: integer
+          minimum: 0
+          description: Sum of all item quantities
+          example: 2
+
+        subtotal:
+          type: integer
+          minimum: 0
+          description: Sum of all line totals in paise
+          example: 10000000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        hasStockIssues:
+          type: boolean
+          description: Whether any cart item has insufficient inventory
+          example: false
+
+        hasPriceChanges:
+          type: boolean
+          description: Whether any item price has changed
+          example: true
+
+        canCheckout:
+          type: boolean
+          description: |
+            Whether the customer can proceed to checkout review.
+            False for empty carts or carts with stock issues.
+            Prices and inventory are revalidated at checkout.
+          example: true   
+
+    CartResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/Cart'     
+
+    AddCartItemRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - variantId
+        - quantity
+
+      properties:
+        variantId:
+          type: integer
+          minimum: 1
+          description: Unique identifier of the product variant
+          example: 1001
+
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Number of units to add
+          example: 2                    
+
+    UpdateCartItemRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - quantity
+        - expectedVersion
+
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Desired final quantity
+          example: 3
+
+        expectedVersion:
+          type: integer
+          minimum: 0
+          description: Cart version last observed by the client
+          example: 1
+
+    CheckoutRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - addressId
+        - expectedCartVersion
+
+      properties:
+        addressId:
+          type: integer
+          minimum: 1
+          description: Saved shipping address owned by the customer
+          example: 901
+
+        expectedCartVersion:
+          type: integer
+          minimum: 0
+          description: Last observed cart version
+          example: 7
+
+    CheckoutResult:
+      type: object
+      additionalProperties: false
+
+      required:
+        - orderId
+        - orderNumber
+        - orderStatus
+        - paymentStatus
+        - subtotal
+        - shippingFee
+        - discount
+        - tax
+        - totalAmount
+        - currency
+        - reservationExpiresAt
+        - createdAt
+
+      properties:
+        orderId:
+          type: integer
+          minimum: 1
+          example: 501
+
+        orderNumber:
+          type: string
+          example: SHP-2026-000501
+
+        orderStatus:
+          type: string
+          enum:
+            - PENDING_PAYMENT
+          example: PENDING_PAYMENT
+
+        paymentStatus:
+          type: string
+          enum:
+            - PENDING
+          example: PENDING
+
+        subtotal:
+          type: integer
+          minimum: 0
+          example: 7500000
+
+        shippingFee:
+          type: integer
+          minimum: 0
+          example: 5000
+
+        discount:
+          type: integer
+          minimum: 0
+          example: 10000
+
+        tax:
+          type: integer
+          minimum: 0
+          description: Additional tax not included in subtotal
+          example: 0
+
+        totalAmount:
+          type: integer
+          minimum: 0
+          description: Final payable amount in paise
+          example: 7495000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        reservationExpiresAt:
+          type: string
+          format: date-time
+          example: '2026-12-24T10:10:00Z'
+
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-24T10:00:00Z'
+
+    CheckoutResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/CheckoutResult'
+
+    OrderStatus:
+      type: string
+      description: Current lifecycle state of an order
+      enum:
+        - PENDING_PAYMENT
+        - CONFIRMED
+        - PROCESSING
+        - SHIPPED
+        - DELIVERED
+        - CANCELLED
+        - EXPIRED
+      example: CONFIRMED
+
+    PaymentStatus:
+      type: string
+      description: Current payment processing state
+      enum:
+        - PENDING
+        - AUTHORIZED
+        - CAPTURED
+        - FAILED
+        - RECONCILIATION_PENDING
+        - REFUND_PENDING
+        - REFUNDED
+      example: CAPTURED
+
+    OrderSummary:
+      type: object
+
+      required:
+        - orderId
+        - orderNumber
+        - orderStatus
+        - paymentStatus
+        - totalAmount
+        - currency
+        - totalQuantity
+        - version
+        - canCancel
+        - createdAt
+
+      properties:
+        orderId:
+          type: integer
+          minimum: 1
+          example: 501
+
+        orderNumber:
+          type: string
+          example: SHP-2026-000501
+
+        orderStatus:
+          $ref: '#/components/schemas/OrderStatus'
+
+        paymentStatus:
+          $ref: '#/components/schemas/PaymentStatus'
+
+        totalAmount:
+          type: integer
+          minimum: 0
+          description: Final order amount in paise
+          example: 7500000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        totalQuantity:
+          type: integer
+          minimum: 1
+          example: 3
+
+        version:
+          type: integer
+          minimum: 1
+          example: 2
+
+        canCancel:
+          type: boolean
+          description: Whether cancellation is currently permitted
+          example: true
+
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-24T10:00:00Z'
+
+    OrderListResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+        - pagination
+
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderSummary'
+
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    OrderItemSnapshot:
+      type: object
+      additionalProperties: false
+
+      required:
+        - variantId
+        - productName
+        - sku
+        - attributes
+        - quantity
+        - unitPrice
+        - lineTotal
+
+      properties:
+        variantId:
+          type: integer
+          minimum: 1
+          example: 1001
+
+        productName:
+          type: string
+          example: Samsung Galaxy S24
+
+        sku:
+          type: string
+          example: S24-01
+
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            ram: 8 GB
+            storage: 128 GB
+            color: Black
+
+        quantity:
+          type: integer
+          minimum: 1
+          example: 1
+
+        unitPrice:
+          type: integer
+          minimum: 0
+          description: Purchase-time unit price in paise
+          example: 5000000
+
+        lineTotal:
+          type: integer
+          minimum: 0
+          description: Purchase-time unit price multiplied by quantity
+          example: 5000000
+
+    ShippingAddressSnapshot:
+      type: object
+      additionalProperties: false
+
+      required:
+        - fullName
+        - phone
+        - addressLine1
+        - city
+        - state
+        - postalCode
+        - country
+
+      properties:
+        fullName:
+          type: string
+          example: Rahul Kumar
+
+        phone:
+          type: string
+          example: '+919000000000'
+
+        addressLine1:
+          type: string
+          example: 24 Example Street
+
+        addressLine2:
+          type: string
+          example: Apartment 402
+
+        city:
+          type: string
+          example: Bengaluru
+
+        state:
+          type: string
+          example: Karnataka
+
+        postalCode:
+          type: string
+          example: '560001'
+
+        country:
+          type: string
+          example: IN
+
+    OrderDetails:
+      type: object
+
+      allOf:
+        - $ref: '#/components/schemas/OrderSummary'
+
+        - type: object
+
+          required:
+            - items
+            - shippingAddress
+            - subtotal
+            - shippingFee
+            - discount
+            - tax
+
+          properties:
+            items:
+              type: array
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/OrderItemSnapshot'
+
+            shippingAddress:
+              $ref: '#/components/schemas/ShippingAddressSnapshot'
+
+            subtotal:
+              type: integer
+              minimum: 0
+              example: 7500000
+
+            shippingFee:
+              type: integer
+              minimum: 0
+              example: 5000
+
+            discount:
+              type: integer
+              minimum: 0
+              example: 10000
+
+            tax:
+              type: integer
+              minimum: 0
+              example: 0
+
+    OrderDetailsResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/OrderDetails'
+
+    CancellationReason:
+      type: string
+      description: Customer-provided cancellation reason
+      enum:
+        - ORDERED_BY_MISTAKE
+        - FOUND_BETTER_PRICE
+        - DELIVERY_TOO_LATE
+        - CHANGE_OF_MIND
+        - INCORRECT_ADDRESS
+        - OTHER
+      example: CHANGE_OF_MIND
+
+    CancelOrderRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - reason
+        - expectedVersion
+
+      properties:
+        reason:
+          $ref: '#/components/schemas/CancellationReason'
+
+        comments:
+          type: string
+          maxLength: 500
+          description: Optional cancellation explanation
+          example: Purchased another model
+
+        expectedVersion:
+          type: integer
+          minimum: 1
+          description: Last observed order version
+          example: 2
+
+    CancellationResult:
+      type: object
+      additionalProperties: false
+
+      required:
+        - orderId
+        - orderNumber
+        - orderStatus
+        - paymentStatus
+        - cancellationReason
+        - cancelledAt
+        - refundRequired
+        - version
+        - canCancel
+
+      properties:
+        orderId:
+          type: integer
+          minimum: 1
+          example: 501
+
+        orderNumber:
+          type: string
+          example: SHP-2026-000501
+
+        orderStatus:
+          type: string
+          enum:
+            - CANCELLED
+          example: CANCELLED
+
+        paymentStatus:
+          $ref: '#/components/schemas/PaymentStatus'
+
+        cancellationReason:
+          $ref: '#/components/schemas/CancellationReason'
+
+        cancelledAt:
+          type: string
+          format: date-time
+          example: '2026-12-25T10:30:00Z'
+
+        refundRequired:
+          type: boolean
+          example: true
+
+        refundAmount:
+          type: integer
+          minimum: 0
+          description: Refund amount in paise when applicable
+          example: 7495000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        version:
+          type: integer
+          minimum: 1
+          example: 3
+
+        canCancel:
+          type: boolean
+          enum:
+            - false
+          example: false
+
+    CancelOrderResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/CancellationResult'
+
+    PaymentOrderRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - orderId
+
+      properties:
+        orderId:
+          type: integer
+          minimum: 1
+          description: Internal Shope order identifier
+          example: 501
+
+    PaymentOrderResult:
+      type: object
+      additionalProperties: false
+
+      required:
+        - orderId
+        - gateway
+        - gatewayOrderId
+        - keyId
+        - amount
+        - currency
+        - paymentStatus
+        - reservationExpiresAt
+
+      properties:
+        orderId:
+          type: integer
+          minimum: 1
+          example: 501
+
+        gateway:
+          type: string
+          enum:
+            - RAZORPAY
+          example: RAZORPAY
+
+        gatewayOrderId:
+          type: string
+          minLength: 1
+          description: Razorpay order identifier
+          example: order_ABC123456789
+
+        keyId:
+          type: string
+          description: Public Razorpay checkout key identifier
+          example: rzp_test_example123
+
+        amount:
+          type: integer
+          minimum: 1
+          description: Payable amount in paise
+          example: 7495000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        paymentStatus:
+          type: string
+          enum:
+            - PENDING
+          example: PENDING
+
+        reservationExpiresAt:
+          type: string
+          format: date-time
+          example: '2026-12-25T10:10:00Z'
+
+    PaymentOrderResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/PaymentOrderResult'
+
+    VerifyPaymentRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - orderId
+        - razorpayOrderId
+        - razorpayPaymentId
+        - razorpaySignature
+
+      properties:
+        orderId:
+          type: integer
+          minimum: 1
+          example: 501
+
+        razorpayOrderId:
+          type: string
+          minLength: 1
+          example: order_ABC123456789
+
+        razorpayPaymentId:
+          type: string
+          minLength: 1
+          example: pay_XYZ123456789
+
+        razorpaySignature:
+          type: string
+          minLength: 1
+          description: Payment signature returned by Checkout
+          example: mock_signature
+
+    PaymentResult:
+      type: object
+      additionalProperties: false
+
+      required:
+        - orderId
+        - gatewayOrderId
+        - orderStatus
+        - paymentStatus
+        - amount
+        - currency
+
+      properties:
+        orderId:
+          type: integer
+          minimum: 1
+          example: 501
+
+        gatewayOrderId:
+          type: string
+          example: order_ABC123456789
+
+        gatewayPaymentId:
+          type: string
+          nullable: true
+          example: pay_XYZ123456789
+
+        orderStatus:
+          $ref: '#/components/schemas/OrderStatus'
+
+        paymentStatus:
+          $ref: '#/components/schemas/PaymentStatus'
+
+        amount:
+          type: integer
+          minimum: 0
+          example: 7495000
+
+        currency:
+          type: string
+          enum:
+            - INR
+          example: INR
+
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-12-25T10:05:00Z'
+
+    PaymentResultResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/PaymentResult'
+
+    RazorpayWebhookEvent:
+      type: object
+
+      required:
+        - event
+        - payload
+
+      properties:
+        event:
+          type: string
+          description: Razorpay event name
+          example: payment.captured
+
+        entity:
+          type: string
+          example: event
+
+        account_id:
+          type: string
+          example: acc_example123
+
+        created_at:
+          type: integer
+          description: Unix timestamp
+
+        payload:
+          type: object
+          additionalProperties: true
+          example:
+            payment:
+              entity:
+                id: pay_XYZ123456789
+                order_id: order_ABC123456789
+                amount: 7495000
+                currency: INR
+                status: captured
+
+    WebhookAcknowledgement:
+      type: object
+      additionalProperties: false
+
+      required:
+        - received
+
+      properties:
+        received:
+          type: boolean
+          example: true
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - fullName
+        - email
+        - password
+
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Rahul Kumar
+
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          example: rahul@example.com
+
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 15
+          maxLength: 128
+          example: ExamplePasswordForTesting123
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - email
+        - password
+
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          example: rahul@example.com
+
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+          example: ExamplePasswordForTesting123
+
+    CustomerProfile:
+      type: object
+      additionalProperties: false
+
+      required:
+        - id
+        - fullName
+        - email
+        - createdAt
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 101
+
+        fullName:
+          type: string
+          example: Rahul Kumar
+
+        email:
+          type: string
+          format: email
+          example: rahul@example.com
+
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-25T10:00:00Z'
+
+    CustomerProfileResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/CustomerProfile'
+
+    AuthResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+
+          required:
+            - customer
+            - accessToken
+            - tokenType
+            - expiresIn
+
+          properties:
+            customer:
+              $ref: '#/components/schemas/CustomerProfile'
+
+            accessToken:
+              type: string
+              description: Short-lived JWT access token
+              example: mock_access_token
+
+            tokenType:
+              type: string
+              enum:
+                - Bearer
+              example: Bearer
+
+            expiresIn:
+              type: integer
+              minimum: 1
+              description: Access token lifetime in seconds
+              example: 900
+
+    AddressRequest:
+      type: object
+      additionalProperties: false
+
+      required:
+        - fullName
+        - phone
+        - addressLine1
+        - city
+        - state
+        - postalCode
+        - country
+
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Rahul Kumar
+
+        phone:
+          type: string
+          pattern: '^\+91[6-9][0-9]{9}$'
+          example: '+919000000000'
+
+        addressLine1:
+          type: string
+          minLength: 5
+          maxLength: 200
+          example: 24 Example Street
+
+        addressLine2:
+          type: string
+          maxLength: 200
+          example: Apartment 402
+
+        city:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Bengaluru
+
+        state:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Karnataka
+
+        postalCode:
+          type: string
+          pattern: '^[1-9][0-9]{5}$'
+          example: '560001'
+
+        country:
+          type: string
+          enum:
+            - IN
+          example: IN
+
+        label:
+          type: string
+          enum:
+            - HOME
+            - WORK
+            - OTHER
+          default: HOME
+          example: HOME
+
+    Address:
+      type: object
+      additionalProperties: false
+
+      required:
+        - id
+        - fullName
+        - phone
+        - addressLine1
+        - city
+        - state
+        - postalCode
+        - country
+        - label
+        - isDefault
+
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 901
+
+        fullName:
+          type: string
+          example: Rahul Kumar
+
+        phone:
+          type: string
+          example: '+919000000000'
+
+        addressLine1:
+          type: string
+          example: 24 Example Street
+
+        addressLine2:
+          type: string
+          example: Apartment 402
+
+        city:
+          type: string
+          example: Bengaluru
+
+        state:
+          type: string
+          example: Karnataka
+
+        postalCode:
+          type: string
+          example: '560001'
+
+        country:
+          type: string
+          enum:
+            - IN
+          example: IN
+
+        label:
+          type: string
+          enum:
+            - HOME
+            - WORK
+            - OTHER
+          example: HOME
+
+        isDefault:
+          type: boolean
+          example: true
+
+    AddressResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          $ref: '#/components/schemas/Address'
+
+    AddressListResponse:
+      type: object
+      additionalProperties: false
+
+      required:
+        - data
+
+      properties:
+        data:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/Address'
